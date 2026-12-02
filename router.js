@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { chatJsonToResponse, pipeChatStream, toChat } from "./responses.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CONFIG = JSON.parse(readFileSync(process.env.COSMOHUB_CONFIG ?? join(HERE, "config.json"), "utf8"));
@@ -220,6 +221,46 @@ function pipeResponse(r, res, route = null) {
   Readable.fromWeb(r.body).on("error", () => res.destroy()).pipe(res);
 }
 
+async function sendTranslated(r, res, ctx, route) {
+  const headers = { "x-cosmohub-model": route.model, "x-cosmohub-mode": route.mode };
+  const isStream = ctx.stream && /event-stream/i.test(r.headers.get("content-type") ?? "text/event-stream");
+  if (!isStream) {
+    const text = await r.text();
+    let j;
+    try { j = JSON.parse(text); } catch { j = null; }
+    if (!j) {
+      // A stream came back although none was asked for (or the other way round): treat it as a stream.
+      if (/^s*data:/m.test(text)) return sendTranslatedStream(Readable.toWeb(Readable.from([Buffer.from(text)])), res, ctx, headers);
+      return sendJson(res, 502, { error: { message: `cosmohub-router: unreadable chat response: ${text.slice(0, 200)}`, type: "server_error" } });
+    }
+    const out = chatJsonToResponse(j, ctx);
+    if (!ctx.stream) { res.writeHead(200, { ...headers, "content-type": "application/json" }); return res.end(JSON.stringify(out)); }
+    // Codex asked for a stream: replay the whole answer as events.
+    res.writeHead(200, { ...headers, "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (ev) => res.write(`event: ${ev.type}
+data: ${JSON.stringify(ev)}
+
+`);
+    send({ type: "response.created", response: { ...out, status: "in_progress", output: [] } });
+    out.output.forEach((item, i) => send({ type: "response.output_item.done", output_index: i, item }));
+    send({ type: "response.completed", response: out });
+    return res.end();
+  }
+  return sendTranslatedStream(r.body, res, ctx, headers);
+}
+
+async function sendTranslatedStream(body, res, ctx, headers) {
+  res.writeHead(200, { ...headers, "content-type": "text/event-stream", "cache-control": "no-cache" });
+  const { failed } = await pipeChatStream(body, ctx, (ev) => {
+    if (!res.destroyed) res.write(`event: ${ev.type}
+data: ${JSON.stringify(ev)}
+
+`);
+  });
+  if (failed) log(`/v1/responses stream failed: ${String(failed.message ?? "").slice(0, 160)}`);
+  res.end();
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -313,6 +354,15 @@ async function handle(req, res) {
     return pipeResponse(r, res);
   }
 
+  // CosmosHub no longer serves /v1/responses (410 since 2026-11-17): Codex's Responses requests are
+  // sent as Chat Completions and the answer is translated back (responses.js).
+  let translate = null;
+  let upstreamPath = pathAndQuery;
+  if (req.method === "POST" && url.pathname === "/v1/responses") {
+    translate = toChat(json);
+    upstreamPath = "/v1/chat/completions" + url.search;
+  }
+
   const requested = json.model;
   const route = routingFor(requested);
   const candidates = candidatesFor(requested);
@@ -322,9 +372,10 @@ async function handle(req, res) {
   let last = null;
   for (const id of candidates) {
     json.model = id;
+    if (translate) translate.chat.model = translate.ctx.model = id;
     let r;
     try {
-      r = await upstream(req, pathAndQuery, JSON.stringify(json), ac.signal);
+      r = await upstream(req, upstreamPath, JSON.stringify(translate ? translate.chat : json), ac.signal);
     } catch (e) {
       if (ac.signal.aborted) return;
       log(`${url.pathname} ${requested} -> ${id} NETWORK ${e?.message ?? e}`);
@@ -339,7 +390,8 @@ async function handle(req, res) {
         lastRoute = { requested, model: id, slot: route.slot, mode: route.mode, at: new Date().toISOString(), path: url.pathname };
         if (route.slot) lastRoutes.set(route.slot, lastRoute);
       }
-      log(`${url.pathname} ${requested} -> ${id} ${r.status} ${route.mode}`);
+      log(`${url.pathname} ${requested} -> ${id} ${r.status} ${route.mode}${translate ? " via chat" : ""}`);
+      if (translate) return sendTranslated(r, res, translate.ctx, { model: id, mode: route.mode });
       return pipeResponse(r, res, { model: id, mode: route.mode });
     }
 

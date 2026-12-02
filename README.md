@@ -12,7 +12,7 @@ Repo ini juga berisi **router fallback opsional** (khusus Windows). Router ini o
 
 > **Migrasi API:** Base URL sekarang `https://api.cosmosin.io`. Pengguna Telegram lama perlu membuka **https://cosmosin.io**, daftar/login memakai Email atau Google, lalu masuk ke **Settings → Connect Telegram** dan tautkan akun Telegram yang sama. Setelah ditautkan, saldo dan API key lama aktif kembali di web. Ganti konfigurasi endpoint lama dengan alamat di panduan ini; bagi pengguna router, update repo, hentikan proses `router.js`, lalu jalankan lagi `claude` atau `codex`.
 
-> **⚠️ Codex sementara tidak bisa memakai CosmosHub.** Per 17 November 2026 CosmosHub menghapus endpoint `/v1/responses` (jawabannya `410 Gone: The /v1/responses endpoint has been removed. Use /v1/chat/completions or /v1/messages instead.`), sedangkan Codex CLI hanya mendukung Responses API (`wire_api = "chat"` sudah ditolak Codex). Akibatnya [bagian 2](#2-codex-openai), profil Codex di router ([bagian 7](#7-opsional-router-fallback-otomatis-windows)), dan extension Codex ([bagian 8](#8-opsional-extension-claude-code--codex-di-vs-code)) tidak berfungsi sampai ada jalan keluar. Claude Code, Copilot, dan Chatbox tidak terpengaruh.
+> **⚠️ Codex hanya lewat router.** Per 17 November 2026 CosmosHub menghapus endpoint `/v1/responses` (`410 Gone`), sedangkan Codex CLI hanya mendukung Responses API. Sejak 30 November 2026 **router** ([bagian 7](#7-opsional-router-fallback-otomatis-windows)) menerjemahkan permintaan Codex ke `/v1/chat/completions` dan jawabannya kembali ke format Responses (`responses.js`), jadi Codex CLI dan extension Codex ([bagian 8](#8-opsional-extension-claude-code--codex-di-vs-code)) jalan lagi lewat router. Koneksi langsung tanpa router ([bagian 2](#2-codex-openai)) tetap tidak bisa. Tool hosted OpenAI (web search) tidak tersedia lewat jalur ini. Claude Code, Copilot, dan Chatbox tidak terpengaruh.
 
 > Diuji pada 8 November 2026 dengan Claude Code 2.1.319, Codex CLI 0.167.0, dan VS Code 1.145.2 di Windows 11. Router, autostart, serta extension Claude Code dan Codex di VS Code juga diuji ulang setelah Windows di-restart. Daftar model CosmosHub bisa berubah sewaktu-waktu.
 >
@@ -25,7 +25,7 @@ Repo ini juga berisi **router fallback opsional** (khusus Windows). Router ini o
 | Aplikasi | Bisa pakai CosmosHub? | Keterangan |
 |---|---|---|
 | **Claude Code** (terminal) | ✅ Ya | [Bagian 1](#1-claude-code). Sudah diuji |
-| **Codex CLI** (terminal) | ⚠️ Sementara tidak | CosmosHub menghapus `/v1/responses` (17 Nov 2026), yang dibutuhkan Codex. Lihat catatan di atas |
+| **Codex CLI** (terminal) | ⚠️ Lewat router saja | CosmosHub menghapus `/v1/responses`; router menerjemahkannya ke Chat Completions ([bagian 7](#7-opsional-router-fallback-otomatis-windows)). Lihat catatan di atas |
 | **GitHub Copilot Chat di VS Code** | ✅ Ya | [Bagian 3](#3-github-copilot-vs-code). Sudah diuji: chat dan agent mode |
 | **Extension Claude Code & Codex di VS Code** | ✅ Ya | [Bagian 8](#8-opsional-extension-claude-code--codex-di-vs-code). Lewat router. Keduanya sudah diuji |
 | **Aplikasi desktop GitHub Copilot** | ✅ Ya | [Bagian 9](#9-aplikasi-desktop-github-copilot--chatbox). Sudah diuji. Endpoint wajib diakhiri `/v1` |
@@ -466,7 +466,7 @@ This repo also contains an **optional fallback router** (Windows only). It autom
 
 > **API migration:** the base URL is now `https://api.cosmosin.io`. Existing Telegram users need to open **https://cosmosin.io**, sign up / sign in with Email or Google, then go to **Settings → Connect Telegram** and link the same Telegram account. Once linked, the old balance and API keys work again on the web. Replace the old endpoint configuration with the addresses in this guide; router users should update the repo, stop the `router.js` process, then run `claude` or `codex` again.
 
-> **⚠️ Codex can't use CosmosHub for now.** As of 17 November 2026 CosmosHub removed the `/v1/responses` endpoint (it answers `410 Gone: The /v1/responses endpoint has been removed. Use /v1/chat/completions or /v1/messages instead.`), and Codex CLI only supports the Responses API (Codex rejects `wire_api = "chat"`). So [section 2](#2-codex-openai-1), the router's Codex profile ([section 7](#7-optional-automatic-fallback-router-windows)) and the Codex extension ([section 8](#8-optional-claude-code--codex-extensions-in-vs-code)) don't work until there is a way around it. Claude Code, Copilot and Chatbox are not affected.
+> **⚠️ Codex works through the router only.** As of 17 November 2026 CosmosHub removed the `/v1/responses` endpoint (`410 Gone`), and Codex CLI only supports the Responses API. Since 30 November 2026 the **router** ([section 7](#7-optional-automatic-fallback-router-windows)) translates Codex's requests to `/v1/chat/completions` and the answers back to Responses events (`responses.js`), so Codex CLI and the Codex extension ([section 8](#8-optional-claude-code--codex-extensions-in-vs-code)) work again through the router. A direct connection without the router ([section 2](#2-codex-openai-1)) still doesn't. OpenAI's hosted tools (web search) aren't available this way. Claude Code, Copilot and Chatbox are not affected.
 
 > Tested on 8 November 2026 with Claude Code 2.1.319, Codex CLI 0.167.0 and VS Code 1.145.2 on Windows 11. The router, autostart, and the Claude Code and Codex extensions in VS Code were tested again after a Windows restart. The CosmosHub model list can change at any time.
 >
@@ -479,7 +479,7 @@ This repo also contains an **optional fallback router** (Windows only). It autom
 | App | Works with CosmosHub? | Notes |
 |---|---|---|
 | **Claude Code** (terminal) | ✅ Yes | [Section 1](#1-claude-code-1). Tested |
-| **Codex CLI** (terminal) | ⚠️ Not for now | CosmosHub removed `/v1/responses` (17 Nov 2026), which Codex needs. See the note above |
+| **Codex CLI** (terminal) | ⚠️ Through the router only | CosmosHub removed `/v1/responses`; the router translates to Chat Completions ([section 7](#7-optional-automatic-fallback-router-windows)). See the note above |
 | **GitHub Copilot Chat in VS Code** | ✅ Yes | [Section 3](#3-github-copilot-vs-code-1). Tested: chat and agent mode |
 | **Claude Code & Codex extensions in VS Code** | ✅ Yes | [Section 8](#8-optional-claude-code--codex-extensions-in-vs-code). Through the router. Both tested |
 | **GitHub Copilot desktop app** | ✅ Yes | [Section 9](#9-github-copilot-desktop-app--chatbox). Tested. The endpoint must end in `/v1` |
